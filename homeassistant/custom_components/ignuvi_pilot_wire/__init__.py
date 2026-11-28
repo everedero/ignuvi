@@ -24,8 +24,10 @@ PLATFORMS = [Platform.CLIMATE]
 class PilotWire:
     """One board: a persistent connection, the mode, notifications."""
 
-    def __init__(self, address: str) -> None:
+    def __init__(self, address: str, on_lost: Callable[[], None]) -> None:
         self.address = address
+        self.closing = False
+        self._on_lost = on_lost
         self.mode: int | None = None
         self._client: BleakClientWithServiceCache | None = None
         self._lock = asyncio.Lock()
@@ -49,9 +51,11 @@ class PilotWire:
             self._update()
 
     def _on_disconnect(self, _client) -> None:
-        _LOGGER.debug("%s disconnected", self.address)
         self._client = None
         self._update()
+        if not self.closing:
+            _LOGGER.warning("%s disconnected, reconnecting", self.address)
+            self._on_lost()
 
     async def connect(self, device: BLEDevice) -> None:
         async with self._lock:
@@ -88,6 +92,7 @@ class PilotWire:
         self._update()
 
     async def disconnect(self) -> None:
+        self.closing = True
         if self._client:
             await self._client.disconnect()
 
@@ -98,7 +103,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if device is None:
         raise ConfigEntryNotReady(f"{address} not seen")
 
-    pw = PilotWire(address)
+    task: asyncio.Task | None = None
+
+    async def _reconnect_loop() -> None:
+        # HA drops unchanged adverts, so _seen alone never fires again: poll
+        delay = 10
+        while not pw.connected:
+            dev = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
+            try:
+                if dev is None:
+                    raise ConnectionError("not seen")
+                async with asyncio.timeout(30):
+                    await pw.connect(dev)
+                _LOGGER.warning("%s reconnected", address)
+                return
+            except Exception as err:  # bleak raises many types
+                _LOGGER.warning("%s reconnect failed (%s), retry in %d s", address, err, delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 300)
+
+    @callback
+    def _start_reconnect() -> None:
+        nonlocal task
+        if task and not task.done():
+            return
+        task = entry.async_create_background_task(
+            hass, _reconnect_loop(), f"ignuvi reconnect {address}"
+        )
+
+    pw = PilotWire(address, lambda: hass.loop.call_soon_threadsafe(_start_reconnect))
     try:
         # Unbonded host: the board ignores us, never block HA startup on it
         async with asyncio.timeout(30):
@@ -110,15 +143,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     def _seen(info: bluetooth.BluetoothServiceInfoBleak, _change) -> None:
         # Advertising restarts after every disconnect: reconnect on it
         if not pw.connected:
-            entry.async_create_background_task(
-                hass, _reconnect(info.device), f"ignuvi reconnect {address}"
-            )
-
-    async def _reconnect(dev: BLEDevice) -> None:
-        try:
-            await pw.connect(dev)
-        except Exception as err:
-            _LOGGER.debug("%s reconnect failed: %s", address, err)
+            _start_reconnect()
 
     entry.async_on_unload(
         bluetooth.async_register_callback(
