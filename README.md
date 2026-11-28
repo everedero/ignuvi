@@ -201,6 +201,8 @@ need to add it to your Home Assistant configuration.yaml, at the root of the Hom
 installation folder.
 
 Add this (replace the names for your module and your thermal sensor):
+You can also set a `target_temp`, but it will override the values set in Home Assistant at each
+restart.
 ```bash
 template:
   - switch:
@@ -221,7 +223,6 @@ climate:
     unique_id: ignuvi_1f_ac_thermostat
     heater: switch.ignuvi_1f_ac_heater
     target_sensor: sensor.coffeecaller_73e9_temperature
-    target_temp: 20
     cold_tolerance: 0.3
     hot_tolerance: 0.3
     min_cycle_duration: { minutes: 5 }
