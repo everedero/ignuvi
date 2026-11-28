@@ -169,7 +169,7 @@ It then shows the board as a climate entity.
 ### Pairing
 * Hold the user middle button for 3 seconds to start pairing.
   The blue LED blinks, and the board advertises as limited discoverable for 180 seconds.
-  If there is no device already bonded, for instance on a new boot, the pairing modestarts at boot.
+  If there is no device already bonded, for instance on a new boot, the pairing mode starts at boot.
 
 * Press the hidden button with a pin to delete all bonds. All peers will be disconnected.
   The red LED lights for 1 second, then pairing mode starts.
@@ -181,6 +181,14 @@ For instance, run `bluetoothctl remove <addr>`.
 
 Copy `custom_components/ignuvi_pilot_wire/` to `/config/custom_components/` on
 Home Assistant machine, then restart it.
+
+On a Raspberry Pi running HA OS, install the SSH server add-on, then from this repo:
+
+```
+ssh root@homeassistant.local 'mkdir -p /config/custom_components'
+scp -r homeassistant/custom_components/ignuvi_pilot_wire root@homeassistant.local:/config/custom_components/
+ssh root@homeassistant.local 'ha core restart'
+```
 
 Put the board in pairing mode (middle button for 3 seconds). The blue LED blinks.
 The module will appear on Home Assistant.
@@ -219,13 +227,6 @@ climate:
     min_cycle_duration: { minutes: 5 }
 ```
 
-For Pi, for instance, install the SSH server add-on module.
-
-```
-ssh root@homeassistant.local 'mkdir -p /config/custom_components'
-scp -r ~/homeassistant/custom_components/ignuvi_pilot_wire root@homeassistant.local:/config/custom_components/
-```
-
 If you want to create a schedule.
 Go to Settings -> Automations -> Create automation -> ⋮ -> Edit in YAML and paste:
 
@@ -248,7 +249,10 @@ mode: single
 ```
 
 ### Troubleshooting
-* If Hors-gel and Arrêt come out swapped the another installation,
+* If Hors-gel and Arrêt come out swapped on another installation,
   build with `-DCONFIG_PILOT_WIRE_INVERT_POLARITY=y`.
 * If the module does not appear on Home Assistant, try deleting bonds,
   and try power cycling the board.
+* If the climate entity is unavailable, run `ha core logs | grep ignuvi_pilot_wire`.
+  Repeated `reconnect failed` lines mean the board is out of range, unpowered, or bonded to
+  another host.
